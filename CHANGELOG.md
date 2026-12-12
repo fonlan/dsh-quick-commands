@@ -2,6 +2,17 @@
 
 兼容性一栏列出该版本支持的 DSH 宿主版本区间。
 
+## 0.1.15
+
+**兼容性**：dsh `^0.1.2-alpha.2 || ^0.2.0-rc.1 || ^0.2.1-alpha.1 || ^0.2.1-rc.2 || ^0.2.1-rc.3 || ^0.2.1-rc.5 || ^0.2.2-rc.3 || ^0.3.0-rc.1` —— 已在 DSH Desktop `0.3.0-rc.1` 上验证（隔离 profile 冷启动通过）。
+
+**变更**
+- 构建基线 `@deepseek-ai/*` 从 `0.2.2-rc.3` 升到 `0.3.0-rc.1`（`@deepseek-ai/cordis` `4.2.0`、`@deepseek-ai/schemastery` `3.20.0`）。
+- 每个 `@deepseek-ai/dsh*` 的 `peerDependencies` 追加 `|| ^0.3.0-rc.1`，`@deepseek-ai/cordis` peer 提到 `^4.2.0`。
+- 0.3.0 移除 `@deepseek-ai/dsh-client-ui-settings-plugins`：本插件只在 `dsh.client.inject` 里列过它，已删除；设置页仍由 `@deepseek-ai/dsh-client-ui-settings` 的 `settings.section` 承载。
+- `pnpm-workspace.yaml` 的 `minimumReleaseAgeExclude` 补齐 0.3.0-rc.1 cohort，使 CI 的 `pnpm install --frozen-lockfile` 能通过供应链冷却门禁。
+
+**验证**：`typecheck` / `build` / `test`（29 项）与 icon 兼容检查（6 项）全部通过；源码零漂移。
 ## 0.1.14
 
 **兼容性**：dsh `^0.1.2-alpha.2 || ^0.2.0-rc.1 || ^0.2.1-alpha.1 || ^0.2.1-rc.2 || ^0.2.1-rc.3 || ^0.2.1-rc.5 || ^0.2.2-rc.3` —— 已在 DSH Desktop `0.2.2-rc.3` 上验证（隔离 profile 冷启动通过）。
