@@ -264,6 +264,7 @@ export function registerApiRoutes(ctx: Context, runner: QuickRunner, settings: Q
   // fell through to the /plugins bundle route, which answers non-GET with 405.
   return ctx.effect(() => {
     return ctx.webServer.register({
+      auth: 'anonymous',
       kind: 'prefix',
       path: API_PREFIX,
       handler: async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
