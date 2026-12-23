@@ -103,9 +103,36 @@ async function readJsonBody(req: IncomingMessage): Promise<Record<string, unknow
 
 // ── request dispatch ────────────────────────────────────────────────────────
 
+interface WorkspaceLike {
+  id: string
+  title: string
+  /** dsh <= 0.3 only; removed in dsh 0.4. */
+  path?: string
+  /** dsh >= 0.4: the environment whose main directory is the workspace directory. */
+  defaultEnvironmentId?: string
+}
+
 interface WorkspaceServiceLike {
-  get(id: string): { path: string; title: string; id: string } | undefined
-  list(): Array<{ path: string; title: string; id: string }>
+  get(id: string): WorkspaceLike | undefined
+  list(): WorkspaceLike[]
+  /** dsh >= 0.4: directory lookup for a Workspace's default environment. */
+  environments?: { mainDirectory(id: string): string }
+}
+
+/** Resolve a Workspace directory across dsh <= 0.3 (Workspace.path) and >= 0.4 (default environment). */
+export function resolveWorkspacePath(
+  service: WorkspaceServiceLike | undefined,
+  workspace: WorkspaceLike,
+): string | undefined {
+  if (typeof workspace.path === 'string' && workspace.path !== '') return workspace.path
+  const environmentId = workspace.defaultEnvironmentId
+  if (typeof environmentId !== 'string' || environmentId === '') return undefined
+  try {
+    const path = service?.environments?.mainDirectory(environmentId)
+    return typeof path === 'string' && path !== '' ? path : undefined
+  } catch {
+    return undefined
+  }
 }
 
 export function registerApiRoutes(ctx: Context, runner: QuickRunner, settings: QuickCommandsSettingsFace): () => void {
@@ -120,11 +147,13 @@ export function registerApiRoutes(ctx: Context, runner: QuickRunner, settings: Q
     const entries: QuickRosterEntry[] = []
     if (svc !== undefined) {
       for (const ws of svc.list()) {
+        const path = resolveWorkspacePath(svc, ws)
+        if (path === undefined) continue
         const set = config.workspaces.find((w) => w.workspaceId === ws.id)
-        const ref = localPathToRemoteRef(ws.path)
+        const ref = localPathToRemoteRef(path)
         entries.push({
           workspaceId: ws.id,
-          path: ws.path,
+          path,
           title: ws.title,
           ...(ref !== null ? { remoteHost: ref.hostId } : {}),
           commands: set === undefined ? [] : set.commands,
@@ -189,8 +218,9 @@ export function registerApiRoutes(ctx: Context, runner: QuickRunner, settings: Q
         const sessionCwd = requireString(body.sessionCwd, 'sessionCwd')
         const svc = workspaceService()
         const ws = svc?.get(workspaceId)
-        if (ws === undefined) {
-          throw { code: 'workspace-not-found', message: `workspace ${workspaceId} is not registered`, status: 404 }
+        const workspacePath = ws === undefined ? undefined : resolveWorkspacePath(svc, ws)
+        if (ws === undefined || workspacePath === undefined) {
+          throw { code: 'workspace-not-found', message: `workspace ${workspaceId} is not registered or has no usable directory`, status: 404 }
         }
         const entry = settings.commandsOf(workspaceId).find((c) => c.name === commandName)
         if (entry === undefined) {
@@ -201,7 +231,7 @@ export function registerApiRoutes(ctx: Context, runner: QuickRunner, settings: Q
         }
         const result = await runner.start({
           workspaceId,
-          workspacePath: ws.path,
+          workspacePath,
           workspaceTitle: ws.title,
           commandName: entry.name,
           command: entry.command,

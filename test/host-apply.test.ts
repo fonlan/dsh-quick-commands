@@ -40,6 +40,7 @@ export async function resolve(specifier, context, next) {
 
 const { apply } = await import('../src/index.ts')
 const { QuickCommandsSettingsSchema } = await import('../src/server/settings.ts')
+const { resolveWorkspacePath } = await import('../src/server/rpc.ts')
 
 /** The prefix the browser client fetches (`quickApi` in src/client/api.ts). */
 const API_PATH = '/plugins/@fonlan/dsh-quick-commands/api'
@@ -90,7 +91,7 @@ function fakeCtx(): FakeCtx {
 }
 
 /** The context cordis hands the deferred body once both services are active. */
-function activatedCtx(state: FakeCtx): never {
+function activatedCtx(state: FakeCtx, services: Record<string, unknown> = {}): never {
   return {
     inject: () => null,
     effect: (fn: () => unknown, label?: string) => {
@@ -99,7 +100,9 @@ function activatedCtx(state: FakeCtx): never {
       return typeof disposer === 'function' ? disposer : () => undefined
     },
     get: (name: string) =>
-      name === 'subprocess'
+      name in services
+        ? services[name]
+        : name === 'subprocess'
         ? { spawn: async () => { throw new Error('not used') } }
         : name === 'settings'
           ? { update: async () => undefined }
@@ -201,4 +204,39 @@ test('the registered route answers settings.get with the JSON envelope the clien
   await route.handler(fakeRequest('GET', `${API_PATH}/settings.get`, undefined), bad.res)
   assert.equal(bad.read().status, 405)
   assert.equal(JSON.parse(bad.read().body).error.code, 'method')
+})
+
+test('host-side workspace paths follow the 0.4 default environment', async () => {
+  const state = fakeCtx()
+  apply(state.ctx, config())
+  const workspace = { id: 'w1', title: 'Workspace 1', defaultEnvironmentId: 'env-default' }
+  const workspaceRegistry = {
+    list: () => [workspace],
+    get: (id: string) => (id === 'w1' ? workspace : undefined),
+    environments: {
+      mainDirectory: (id: string) => {
+        assert.equal(id, 'env-default')
+        return '/tmp/qc-workspace'
+      },
+    },
+  }
+  webInject(state).body(activatedCtx(state, { workspaceRegistry }))
+  const ok = fakeResponse()
+  await state.routes[0].handler(fakeRequest('POST', `${API_PATH}/workspaces.list`, {}), ok.res)
+  assert.equal(ok.read().status, 200)
+  const parsed = JSON.parse(ok.read().body) as { ok: boolean; value: Array<Record<string, unknown>> }
+  assert.equal(parsed.ok, true)
+  assert.deepEqual(parsed.value, [{
+    workspaceId: 'w1',
+    path: '/tmp/qc-workspace',
+    title: 'Workspace 1',
+    commands: [{ name: '测试', command: 'pwd' }],
+  }])
+})
+
+test('workspace path keeps the legacy host field as the first choice', () => {
+  assert.equal(
+    resolveWorkspacePath(undefined, { id: 'w1', title: 'legacy', path: '/tmp/legacy' }),
+    '/tmp/legacy',
+  )
 })
